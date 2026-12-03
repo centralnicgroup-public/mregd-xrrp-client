@@ -505,11 +505,15 @@ sub send_request {
 		}
 	}
 
-	# Read response
+	# Read response. Only a "." line terminates it: an "EOF" line from the
+	# server is not a terminator — stopping there would leave the "." unread
+	# and shift every following response by one. Such a line is dropped,
+	# since the EOF terminator for our client is appended here.
 	my $buf = '';
 	while (<$socket>) {
 		next if /^\s*$/;
-		if (/^\s*(\.|EOF)\s*$/) {
+		next if /^\s*EOF\s*$/;
+		if (/^\s*\.\s*$/) {
 			$buf .= "EOF\n";
 			last;
 		}
