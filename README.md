@@ -96,6 +96,8 @@ Config file keys can be set directly in `mregd.conf`, or overridden by the liste
 | `port` | `MREGD_SOCKET_PORT` | Local listen address for clients, e.g. `localhost:6490|tcp` or `/tmp/mregd.service|unix` |
 | `max_servers` | `MAX_SERVERS` | Number of pre-forked sessions to the backend |
 | `mregd_keepalive_interval` | `MREGD_KEEPALIVE_INTERVAL` | Seconds between keepalive requests to the backend |
+| `mregd_check_cltrid` | `MREGD_CHECK_CLTRID` | If a request contains a `cltrid`, the server response must carry the same `cltrid`. Otherwise mregd returns `549 Command failed; cltrid mismatch` instead of the (foreign) response and restarts its server session |
+| `mregd_add_cltrid` | `MREGD_ADD_CLTRID` | Add a generated `cltrid` (`mregd-<pid>-<time>-<counter>`) to requests without one, so every request is covered by `mregd_check_cltrid` |
 | `pid_file` | `PID_FILE` | Used with the `start`/`stop`/`restart` commands |
 | `log_level` | `LOG_LEVEL` | |
 | `log_file` | — | Log destination; omit to log to STDOUT/STDERR |
