@@ -19,7 +19,7 @@ my @CONFIG_PROPS = qw(
 	conf_file pid_file min_servers max_servers min_spare_servers max_spare_servers
 	max_requests log_level log_file user group port
 	mregd_host mregd_port mregd_login mregd_password mregd_keepalive_interval
-	mregd_socket_username mregd_socket_password
+	mregd_socket_username mregd_socket_password mregd_check_cltrid mregd_add_cltrid
 	SSL_verify_mode SSL_ca_path SSL_ca_file SSL_verifycn_name SSL_hostname
 );
 
@@ -169,7 +169,7 @@ sub options {
 	# add mred options
 	foreach (
 		qw(mregd_host mregd_port mregd_login mregd_password mregd_keepalive_interval
-		mregd_socket_username mregd_socket_password
+		mregd_socket_username mregd_socket_password mregd_check_cltrid mregd_add_cltrid
 		SSL_verify_mode SSL_ca_path SSL_ca_file SSL_verifycn_name SSL_hostname
 		)
 		)
@@ -382,6 +382,11 @@ sub process_request {
 
 		return unless $request;
 
+		$request = $self->add_cltrid($request)
+			if $self->get_property('mregd_add_cltrid');
+
+		my $cltrid = get_cltrid($request);
+
 		# Send request to server and get the response
 		my $response = $self->send_request($request);
 
@@ -397,6 +402,20 @@ sub process_request {
 			if (!$response) {
 				$self->log(0, "No Response");
 				print STDOUT get_response(549, 'Command failed; no response');
+				next;
+			}
+		}
+
+		# A response carrying another cltrid belongs to a different request:
+		# the session is out of sync, so every following response would be
+		# shifted as well. Return an error instead and force a reconnect.
+		if ($self->get_property('mregd_check_cltrid') && length($cltrid)) {
+			my $response_cltrid = get_cltrid($response);
+			if ($response_cltrid ne $cltrid) {
+				$self->log(0, "Command failed; cltrid mismatch (request: $cltrid, response: $response_cltrid). Session restart");
+				$self->{'SOCKET'} = undef;
+				print STDOUT get_response(549, 'Command failed; cltrid mismatch');
+				$self->resetAlarm();
 				next;
 			}
 		}
@@ -584,6 +603,32 @@ sub auth_connect {
 	return 0;
 }
 
+# Get the cltrid of a PTF request or response ('' if there is none)
+sub get_cltrid {
+	my $data = shift;
+
+	return $1 if $data =~ /^[ \t]*cltrid[ \t]*=[ \t]*([^\n]*?)[ \t]*$/mi;
+
+	return '';
+}
+
+# Add a generated cltrid to a PTF request without one
+sub add_cltrid {
+	my $self    = shift;
+	my $request = shift;
+
+	return $request if length(get_cltrid($request));
+
+	my $cltrid = sprintf('mregd-%d-%d-%d', $$, time, ++$self->{CLTRID_COUNTER});
+
+	# Replace an empty cltrid, otherwise add it after the command line.
+	# Requests without a command line (no PTF command) stay untouched.
+	$request =~ s/^([ \t]*cltrid[ \t]*=)[ \t]*$/$1 $cltrid/mi
+		or $request =~ s/^([ \t]*command[ \t]*=[^\n]*\n)/$1cltrid = $cltrid\n/mi;
+
+	return $request;
+}
+
 sub get_response {
 	my $code     = shift;
 	my $add_desc = shift;
@@ -652,6 +697,8 @@ sub process_env_variables {
 		'MREGD_SOCKET_PORT'        => 'port',
 		'MREGD_SOCKET_USERNAME'    => 'mregd_socket_username',
 		'MREGD_SOCKET_PASSWORD'    => 'mregd_socket_password',
+		'MREGD_CHECK_CLTRID'       => 'mregd_check_cltrid',
+		'MREGD_ADD_CLTRID'         => 'mregd_add_cltrid',
 		'SSL_VERIFY_MODE'          => 'SSL_verify_mode',
 		'SSL_CA_PATH'              => 'SSL_ca_path',
 		'SSL_CA_FILE'              => 'SSL_ca_file',
